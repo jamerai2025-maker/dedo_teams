@@ -1,0 +1,415 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>1:1 WebSocket Chat</title>
+  <style>
+    * { box-sizing: border-box; margin: 0; padding: 0; }
+    body {
+      font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+      background: #0f172a;
+      color: #e2e8f0;
+      height: 100vh;
+      display: flex;
+      justify-content: center;
+      align-items: center;
+    }
+    .app {
+      width: 900px;
+      max-width: 96vw;
+      height: 620px;
+      max-height: 92vh;
+      background: #1e293b;
+      border: 1px solid #334155;
+      border-radius: 12px;
+      display: flex;
+      flex-direction: column;
+      overflow: hidden;
+      box-shadow: 0 20px 50px rgba(0, 0, 0, 0.4);
+    }
+    .topbar {
+      padding: 14px 18px;
+      background: #0f172a;
+      border-bottom: 1px solid #334155;
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 12px;
+    }
+    .topbar h1 { font-size: 16px; font-weight: 600; }
+    .connect-bar { display: flex; gap: 8px; align-items: center; }
+    input, button {
+      font-family: inherit;
+      font-size: 14px;
+      border-radius: 8px;
+      border: 1px solid #475569;
+      padding: 8px 12px;
+      outline: none;
+    }
+    input {
+      background: #1e293b;
+      color: #f8fafc;
+    }
+    input:focus { border-color: #38bdf8; }
+    button {
+      background: #0284c7;
+      color: #fff;
+      border-color: #0284c7;
+      cursor: pointer;
+      font-weight: 500;
+    }
+    button:hover { background: #0369a1; }
+    button:disabled { opacity: 0.5; cursor: not-allowed; }
+    .status { font-size: 13px; color: #94a3b8; }
+    .status.online { color: #4ade80; }
+    .main {
+      flex: 1;
+      display: flex;
+      min-height: 0;
+    }
+    .sidebar {
+      width: 230px;
+      border-right: 1px solid #334155;
+      display: flex;
+      flex-direction: column;
+      background: #162032;
+    }
+    .sidebar-header {
+      padding: 12px 14px;
+      font-size: 12px;
+      text-transform: uppercase;
+      letter-spacing: 0.05em;
+      color: #94a3b8;
+      border-bottom: 1px solid #334155;
+    }
+    .user-list {
+      list-style: none;
+      overflow-y: auto;
+      flex: 1;
+    }
+    .user-item {
+      padding: 10px 14px;
+      cursor: pointer;
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      border-bottom: 1px solid rgba(51, 65, 85, 0.4);
+      font-size: 14px;
+    }
+    .user-item:hover { background: #1e293b; }
+    .user-item.active { background: #0c4a6e; color: #fff; }
+    .badge {
+      background: #ef4444;
+      color: #fff;
+      font-size: 11px;
+      font-weight: 700;
+      padding: 2px 6px;
+      border-radius: 999px;
+    }
+    .chat-pane {
+      flex: 1;
+      display: flex;
+      flex-direction: column;
+      min-width: 0;
+    }
+    .chat-header {
+      padding: 12px 18px;
+      border-bottom: 1px solid #334155;
+      font-size: 14px;
+      font-weight: 600;
+      color: #cbd5e1;
+      background: #1a2436;
+    }
+    .messages {
+      flex: 1;
+      padding: 16px 18px;
+      overflow-y: auto;
+      display: flex;
+      flex-direction: column;
+      gap: 10px;
+    }
+    .msg {
+      max-width: 72%;
+      padding: 9px 13px;
+      border-radius: 12px;
+      font-size: 14px;
+      line-height: 1.4;
+      word-wrap: break-word;
+    }
+    .msg.sent {
+      align-self: flex-end;
+      background: #0284c7;
+      color: #fff;
+      border-bottom-right-radius: 4px;
+    }
+    .msg.received {
+      align-self: flex-start;
+      background: #334155;
+      color: #f1f5f9;
+      border-bottom-left-radius: 4px;
+    }
+    .msg-meta {
+      font-size: 11px;
+      opacity: 0.75;
+      margin-top: 4px;
+      text-align: right;
+    }
+    .notice {
+      align-self: center;
+      font-size: 12px;
+      color: #f87171;
+      background: rgba(239, 68, 68, 0.12);
+      padding: 6px 12px;
+      border-radius: 999px;
+    }
+    .empty-state {
+      margin: auto;
+      color: #64748b;
+      font-size: 14px;
+      text-align: center;
+    }
+    .composer {
+      padding: 12px 16px;
+      border-top: 1px solid #334155;
+      display: flex;
+      gap: 10px;
+      background: #0f172a;
+    }
+    .composer input { flex: 1; }
+  </style>
+</head>
+<body>
+  <div class="app">
+    <div class="topbar">
+      <h1>1:1 WebSocket Chat</h1>
+      <div class="connect-bar">
+        <span id="status" class="status">Disconnected</span>
+        <input id="usernameInput" placeholder="Enter username..." />
+        <button id="connectBtn">Connect</button>
+      </div>
+    </div>
+
+    <div class="main">
+      <aside class="sidebar">
+        <div class="sidebar-header">Online Users</div>
+        <ul id="userList" class="user-list"></ul>
+      </aside>
+
+      <section class="chat-pane">
+        <div id="chatHeader" class="chat-header">Select an online user to start chatting</div>
+        <div id="messages" class="messages">
+          <div class="empty-state">Connect with a username, then click a user on the left.</div>
+        </div>
+        <form id="composer" class="composer">
+          <input id="messageInput" placeholder="Type a message..." disabled autocomplete="off" />
+          <button id="sendBtn" type="submit" disabled>Send</button>
+        </form>
+      </section>
+    </div>
+  </div>
+
+  <script>
+    let ws = null;
+    let myUserId = null;
+    let activePeer = null;
+    let onlineUsers = [];
+    const conversations = new Map(); // peer -> [{ from, to, text, timestamp }]
+    const unread = new Map(); // peer -> count
+
+    const statusEl = document.getElementById("status");
+    const usernameInput = document.getElementById("usernameInput");
+    const connectBtn = document.getElementById("connectBtn");
+    const userListEl = document.getElementById("userList");
+    const chatHeaderEl = document.getElementById("chatHeader");
+    const messagesEl = document.getElementById("messages");
+    const composerEl = document.getElementById("composer");
+    const messageInput = document.getElementById("messageInput");
+    const sendBtn = document.getElementById("sendBtn");
+
+    function renderUsers() {
+      userListEl.innerHTML = "";
+      const peers = onlineUsers.filter((u) => u !== myUserId);
+
+      if (peers.length === 0) {
+        const li = document.createElement("li");
+        li.className = "user-item";
+        li.style.color = "#64748b";
+        li.style.cursor = "default";
+        li.textContent = myUserId ? "No other users online" : "Not connected";
+        userListEl.appendChild(li);
+        return;
+      }
+
+      for (const peer of peers) {
+        const li = document.createElement("li");
+        li.className = "user-item" + (peer === activePeer ? " active" : "");
+
+        const nameSpan = document.createElement("span");
+        nameSpan.textContent = peer;
+        li.appendChild(nameSpan);
+
+        const count = unread.get(peer) || 0;
+        if (count > 0) {
+          const badge = document.createElement("span");
+          badge.className = "badge";
+          badge.textContent = count;
+          li.appendChild(badge);
+        }
+
+        li.onclick = () => selectPeer(peer);
+        userListEl.appendChild(li);
+      }
+    }
+
+    function selectPeer(peer) {
+      activePeer = peer;
+      unread.set(peer, 0);
+      chatHeaderEl.textContent = `Chatting with ${peer}`;
+      messageInput.disabled = false;
+      sendBtn.disabled = false;
+      messageInput.focus();
+      renderUsers();
+      renderMessages();
+    }
+
+    function renderMessages() {
+      messagesEl.innerHTML = "";
+      if (!activePeer) {
+        const empty = document.createElement("div");
+        empty.className = "empty-state";
+        empty.textContent = "Select an online user on the left to start a 1:1 chat.";
+        messagesEl.appendChild(empty);
+        return;
+      }
+
+      const history = conversations.get(activePeer) || [];
+      if (history.length === 0) {
+        const empty = document.createElement("div");
+        empty.className = "empty-state";
+        empty.textContent = `No messages with ${activePeer} yet. Say hi!`;
+        messagesEl.appendChild(empty);
+        return;
+      }
+
+      for (const msg of history) {
+        const div = document.createElement("div");
+        div.className = "msg " + (msg.from === myUserId ? "sent" : "received");
+
+        const body = document.createElement("div");
+        body.textContent = msg.text;
+        div.appendChild(body);
+
+        const meta = document.createElement("div");
+        meta.className = "msg-meta";
+        meta.textContent = new Date(msg.timestamp).toLocaleTimeString([], {
+          hour: "2-digit",
+          minute: "2-digit",
+        });
+        div.appendChild(meta);
+
+        messagesEl.appendChild(div);
+      }
+      messagesEl.scrollTop = messagesEl.scrollHeight;
+    }
+
+    function showNotice(text) {
+      const div = document.createElement("div");
+      div.className = "notice";
+      div.textContent = text;
+      messagesEl.appendChild(div);
+      messagesEl.scrollTop = messagesEl.scrollHeight;
+    }
+
+    function connect() {
+      const userId = usernameInput.value.trim();
+      if (!userId) return;
+
+      if (ws) ws.close();
+
+      const protocol = location.protocol === "https:" ? "wss" : "ws";
+      ws = new WebSocket(`${protocol}://${location.host}`);
+
+      ws.onopen = () => {
+        ws.send(JSON.stringify({ type: "register", userId }));
+      };
+
+      ws.onmessage = (event) => {
+        const data = JSON.parse(event.data);
+
+        if (data.type === "registered") {
+          myUserId = data.userId;
+          statusEl.textContent = `Connected as ${myUserId}`;
+          statusEl.className = "status online";
+          usernameInput.disabled = true;
+          connectBtn.textContent = "Disconnect";
+          renderMessages();
+          return;
+        }
+
+        if (data.type === "users") {
+          onlineUsers = data.users;
+          renderUsers();
+          return;
+        }
+
+        if (data.type === "dm") {
+          const peer = data.from === myUserId ? data.to : data.from;
+          if (!conversations.has(peer)) conversations.set(peer, []);
+          conversations.get(peer).push(data);
+
+          if (peer === activePeer) {
+            renderMessages();
+          } else {
+            unread.set(peer, (unread.get(peer) || 0) + 1);
+            renderUsers();
+          }
+          return;
+        }
+
+        if (data.type === "error") {
+          showNotice(data.message);
+        }
+      };
+
+      ws.onclose = () => {
+        myUserId = null;
+        activePeer = null;
+        onlineUsers = [];
+        statusEl.textContent = "Disconnected";
+        statusEl.className = "status";
+        usernameInput.disabled = false;
+        connectBtn.textContent = "Connect";
+        messageInput.disabled = true;
+        sendBtn.disabled = true;
+        chatHeaderEl.textContent = "Select an online user to start chatting";
+        renderUsers();
+      };
+    }
+
+    connectBtn.onclick = () => {
+      if (ws && ws.readyState === WebSocket.OPEN) {
+        ws.close();
+      } else {
+        connect();
+      }
+    };
+
+    usernameInput.addEventListener("keydown", (e) => {
+      if (e.key === "Enter") connect();
+    });
+
+    composerEl.addEventListener("submit", (e) => {
+      e.preventDefault();
+      if (!ws || ws.readyState !== WebSocket.OPEN || !activePeer) return;
+      const text = messageInput.value.trim();
+      if (!text) return;
+
+      ws.send(JSON.stringify({ type: "dm", to: activePeer, text }));
+      messageInput.value = "";
+    });
+
+    renderUsers();
+  </script>
+</body>
+</html>
