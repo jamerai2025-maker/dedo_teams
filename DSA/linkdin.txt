@@ -26,3 +26,24 @@ function addTwoNumbers(l1, l2) {
 
   return dummy.next;
 }
+
+function arrayToList(arr) {
+  const dummy = new ListNode();
+  let cur = dummy;
+  for (const v of arr) {
+    cur.next = new ListNode(v);
+    cur = cur.next;
+  }
+  return dummy.next;
+}
+
+function listToArray(head) {
+  const out = [];
+  while (head) {
+    out.push(head.val);
+    head = head.next;
+  }
+  return out;
+}
+
+console.log("Test 1:", listToArray(addTwoNumbers(arrayToList([2, 4, 3]), arrayToList([5, 6, 4]))));
